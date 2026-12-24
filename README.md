@@ -5,7 +5,7 @@
 ## 🚀 一键安装
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/miuni/1socks5-setup/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/xiaoxiami556/1socks5-setup/main/install.sh)
 ```
 
 安装过程中可自定义端口、用户名、密码，并可给节点填写备注（如「香港节点/电视用」），直接回车则随机生成/跳过。
@@ -136,7 +136,7 @@ $ 1socks list
 ### 安装
 
 ```
-$ bash <(curl -fsSL https://raw.githubusercontent.com/miuni/1socks5-setup/main/install.sh)
+$ bash <(curl -fsSL https://raw.githubusercontent.com/xiaoxiami556/1socks5-setup/main/install.sh)
 
 ╔═══════════════════════════════════════╗
 ║     SOCKS5 一键部署脚本 v1.2.0        ║

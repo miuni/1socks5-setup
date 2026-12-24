@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 # SOCKS5 一键部署脚本
-# https://github.com/miuni/1socks5-setup
+# https://github.com/xiaoxiami556/1socks5-setup
 #
 # 用法:
-#   安装:   bash <(curl -fsSL https://raw.githubusercontent.com/miuni/1socks5-setup/main/install.sh)
+#   安装:   bash <(curl -fsSL https://raw.githubusercontent.com/xiaoxiami556/1socks5-setup/main/install.sh)
 #   快捷唤起管理菜单: 1socks     (与仓库名 1socks5-setup 对应)
 #   卸载:   socks5 uninstall
 #   状态:   socks5 status
