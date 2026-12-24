@@ -13,7 +13,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/miuni/1socks5-setup/main/ins
 ## 📋 功能
 
 - ✅ 自动检测系统（Ubuntu/Debian/CentOS/Rocky/Alpine/Arch 等）
-- ✅ 自动检测架构（amd64/arm64/armv7）
+- ✅ 自动检测架构（amd64/arm64/armv7/386）
 - ✅ 用户名 + 密码认证
 - ✅ 随机端口 & 密码（可自定义）
 - ✅ 开机自启（systemd）
@@ -22,6 +22,12 @@ bash <(curl -fsSL https://raw.githubusercontent.com/miuni/1socks5-setup/main/ins
 - ✅ 快捷方式 `1socks` 一键唤起交互管理菜单（与仓库名 `1socks5-setup` 对应，不与常见命令冲突）
 - ✅ 一键卸载
 - ✅ 安装完成输出 `socks5://` 连接链接
+
+## 🆕 更新说明（v1.2.0）
+
+- **gost 核心升级到 3.3.3**：此前固定的是 3.0.0-rc10 预发布版。3.3 的多用户认证配置格式已变（顶层 `authers` + `handler.auther`，旧版 `handler.auths` 不再生效），本版已同步新格式；只换核心不换配置会变成无认证开放代理，请勿手动只替换二进制。
+- **下载校验**：安装/升级下载 gost 时用上游 `checksums.txt` 做 SHA-256 校验，校验失败立即中止且不改动现有安装。
+- **无损升级含核心**：已装旧版时重新运行安装命令选 `1`，会一并升级管理命令和 gost 核心并按新格式重生成配置，节点、端口、备注保留；新版服务启动失败会自动回滚旧核心和旧配置（备份为 `gost.bak` / `config.yaml.bak`）。
 
 ## 🆕 更新说明（v1.1.1）
 
@@ -133,7 +139,7 @@ $ 1socks list
 $ bash <(curl -fsSL https://raw.githubusercontent.com/miuni/1socks5-setup/main/install.sh)
 
 ╔═══════════════════════════════════════╗
-║     SOCKS5 一键部署脚本 v1.1.1        ║
+║     SOCKS5 一键部署脚本 v1.2.0        ║
 ╚═══════════════════════════════════════╝
 
 [i] 检测到系统: ubuntu 22.04 (包管理器: apt)

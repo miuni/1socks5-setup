@@ -38,8 +38,8 @@ SOCKS5_CMD="${INSTALL_DIR}/socks5"
 # 快捷方式: 1socks, 与仓库名 1socks5-setup 对应, 好记;
 # 不是系统常见命令, 也不与 ls/ll/ss 等 shell 别名冲突。
 SHORTCUT_CMD="${INSTALL_DIR}/1socks"
-SCRIPT_VERSION="1.1.1"
-GOST_VERSION="3.0.0-rc10"
+SCRIPT_VERSION="1.2.0"
+GOST_VERSION="3.3.3"
 GOST_REPO="https://github.com/go-gost/gost/releases/download/v${GOST_VERSION}"
 
 # ============ 工具函数 ============
@@ -227,6 +227,9 @@ remove_firewall_rule() {
 }
 
 # ============ 生成配置 ============
+# gost 3.3 起 handler 下不再有 auths 列表 (未知字段会被忽略, 只换核心
+# 不换配置格式会变成无认证的开放代理), 多用户改走顶层 authers +
+# handler.auther 引用。旧版 3.0.0-rc10 的 handler.auths 写法已废弃。
 generate_config() {
     local port="$1"
 
@@ -236,15 +239,23 @@ services:
   addr: ":${port}"
   handler:
     type: socks5
-    auths:
-$(while IFS=: read -r user pass || [[ -n "${user:-}" ]]; do
-    [[ -z "$user" ]] && continue
-    echo "    - username: $(yaml_quote "$user")"
-    echo "      password: $(yaml_quote "$pass")"
-done < "$USERS_FILE")
+    auther: socks5-auther
   listener:
     type: tcp
+authers:
+- name: socks5-auther
+  auths:
+$(while IFS=: read -r user pass || [[ -n "${user:-}" ]]; do
+    [[ -z "$user" ]] && continue
+    echo "  - username: $(yaml_quote "$user")"
+    echo "    password: $(yaml_quote "$pass")"
+done < "$USERS_FILE")
 YAML
+}
+
+# 从现有配置读端口 (升级时保留原端口); 兼容旧版 addr 写法。
+get_existing_port() {
+    grep -oP 'addr:\s*"?:(\d+)"?' "$CONFIG_FILE" 2>/dev/null | tr -dc '0-9' || true
 }
 
 # ============ systemd 服务 ============
@@ -289,7 +300,7 @@ SERVICE_NAME="socks5-proxy"
 GOST_BIN="/usr/local/bin/gost"
 SOCKS5_CMD="/usr/local/bin/socks5"
 SHORTCUT_CMD="/usr/local/bin/1socks"
-VERSION="1.1.1"
+VERSION="1.2.0"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[0;33m'; CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
 msg()  { printf "${GREEN}[✓]${NC} %s\n" "$*"; }
@@ -443,20 +454,25 @@ resolve_node_input() {
 regenerate_config() {
     local port
     port="$(get_port)"
+    # 与安装器 generate_config 保持一致: gost 3.3 的多用户认证走
+    # 顶层 authers + handler.auther, 不再是旧版的 handler.auths。
     cat > "$CONFIG_FILE" <<YAML
 services:
 - name: socks5-service
   addr: ":${port}"
   handler:
     type: socks5
-    auths:
-$(while IFS=: read -r user pass || [[ -n "${user:-}" ]]; do
-    [[ -z "$user" ]] && continue
-    echo "    - username: $(yaml_quote "$user")"
-    echo "      password: $(yaml_quote "$pass")"
-done < "$USERS_FILE")
+    auther: socks5-auther
   listener:
     type: tcp
+authers:
+- name: socks5-auther
+  auths:
+$(while IFS=: read -r user pass || [[ -n "${user:-}" ]]; do
+    [[ -z "$user" ]] && continue
+    echo "  - username: $(yaml_quote "$user")"
+    echo "    password: $(yaml_quote "$pass")"
+done < "$USERS_FILE")
 YAML
     systemctl restart "$SERVICE_NAME"
 }
@@ -782,14 +798,63 @@ download_gost() {
     tmp_dir="$(mktemp -d)"
 
     if ! curl -fsSL --retry 3 --connect-timeout 10 -o "${tmp_dir}/${filename}" "$url"; then
-        err "下载失败，请检查网络连接后重试"
+        rm -rf "$tmp_dir"
+        err "下载失败，请检查网络连接后重试 (现有安装未改动)"
     fi
 
-    tar -xzf "${tmp_dir}/${filename}" -C "${tmp_dir}"
-    cp "${tmp_dir}/gost" "$GOST_BIN"
-    chmod +x "$GOST_BIN"
+    # 用上游 checksums.txt 校验, 对不上就停, 不替换现有核心。
+    if ! curl -fsSL --retry 3 --connect-timeout 10 -o "${tmp_dir}/checksums.txt" "${GOST_REPO}/checksums.txt"; then
+        rm -rf "$tmp_dir"
+        err "下载 checksums.txt 失败 (现有安装未改动)"
+    fi
+    if ! (cd "$tmp_dir" && grep -E "  ${filename}$" checksums.txt | sha256sum -c - >/dev/null 2>&1); then
+        rm -rf "$tmp_dir"
+        err "gost 压缩包 SHA-256 校验失败, 已中止 (现有安装未改动)"
+    fi
+
+    if ! tar -xzf "${tmp_dir}/${filename}" -C "${tmp_dir}" || [[ ! -f "${tmp_dir}/gost" ]]; then
+        rm -rf "$tmp_dir"
+        err "gost 压缩包解压失败或不含 gost 二进制 (现有安装未改动)"
+    fi
+    chmod +x "${tmp_dir}/gost"
+    # 替换前备份旧核心, 升级后服务起不来时可回滚。
+    [[ -f "$GOST_BIN" ]] && cp -a "$GOST_BIN" "${GOST_BIN}.bak"
+    cp "${tmp_dir}/gost" "${GOST_BIN}.new"
+    chmod +x "${GOST_BIN}.new"
+    mv "${GOST_BIN}.new" "$GOST_BIN"
     rm -rf "$tmp_dir"
-    msg "gost 下载完成"
+    msg "gost v${GOST_VERSION} 下载并校验完成"
+}
+
+# 已装机器升级: 更新管理命令 + gost 核心, 按新格式重生成配置,
+# 节点/端口/备注保留; 服务起不来则回滚旧核心和旧配置。
+upgrade_existing() {
+    local port
+    port="$(get_existing_port)"
+    [[ "$port" =~ ^[0-9]+$ ]] || err "无法从现有配置读出端口, 已中止升级 (现有安装未改动)"
+    [[ -f "$USERS_FILE" ]] || err "找不到 ${USERS_FILE}, 已中止升级 (现有安装未改动)"
+
+    mkdir -p "$CONFIG_DIR"
+    touch "$NOTES_FILE"
+    chmod 600 "$NOTES_FILE"
+
+    # 先下载校验新核心 (失败时什么都不动), 再备份配置并切换。
+    download_gost
+    cp -a "$CONFIG_FILE" "${CONFIG_FILE}.bak"
+    [[ -f "$SOCKS5_CMD" ]] && cp -a "$SOCKS5_CMD" "${SOCKS5_CMD}.bak"
+    generate_config "$port"
+    create_socks5_cmd
+    if systemctl restart "$SERVICE_NAME" && systemctl is-active --quiet "$SERVICE_NAME"; then
+        msg "已升级到 v${SCRIPT_VERSION} (gost v${GOST_VERSION}), 现有节点、备注和端口已保留"
+        info "输入 1socks 打开管理菜单; 旧核心备份在 ${GOST_BIN}.bak, 旧配置备份在 ${CONFIG_FILE}.bak"
+        return 0
+    fi
+    warn "新版服务启动失败, 正在回滚旧核心和旧配置..."
+    [[ -f "${GOST_BIN}.bak" ]] && mv "${GOST_BIN}.bak" "$GOST_BIN"
+    mv "${CONFIG_FILE}.bak" "$CONFIG_FILE"
+    [[ -f "${SOCKS5_CMD}.bak" ]] && mv "${SOCKS5_CMD}.bak" "$SOCKS5_CMD"
+    systemctl restart "$SERVICE_NAME" || true
+    err "升级失败已回滚, 请运行 systemctl status ${SERVICE_NAME} 查看原因"
 }
 
 # ============ 主安装流程 ============
@@ -811,19 +876,14 @@ do_install() {
     # 和备注功能, 现有节点、端口和备注全部保留, 不必重新安装。
     if [[ -f "$GOST_BIN" ]] && [[ -f "$CONFIG_FILE" ]]; then
         warn "检测到已有安装"
-        echo "  1) 仅更新管理命令和 1socks 快捷方式 (保留现有节点、备注和端口, 升级推荐)"
+        echo "  1) 升级管理命令和 gost 核心到 v${GOST_VERSION} (保留现有节点、备注和端口, 升级推荐)"
         echo "  2) 重新安装 (覆盖现有节点和备注)"
         echo "  0) 取消"
         local existing_choice
         read -rp "请选择 [0-2]: " existing_choice
         case "$existing_choice" in
             1)
-                mkdir -p "$CONFIG_DIR"
-                touch "$NOTES_FILE"
-                chmod 600 "$NOTES_FILE"
-                create_socks5_cmd
-                msg "管理命令已更新到 v${SCRIPT_VERSION}, 现有节点和备注已保留"
-                info "输入 1socks 即可打开管理菜单; 已有节点可用菜单第 9 项或 socks5 note 补备注"
+                upgrade_existing
                 return 0
                 ;;
             2)
