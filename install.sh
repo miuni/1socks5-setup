@@ -38,15 +38,15 @@ SOCKS5_CMD="${INSTALL_DIR}/socks5"
 # 快捷方式: 1socks, 与仓库名 1socks5-setup 对应, 好记;
 # 不是系统常见命令, 也不与 ls/ll/ss 等 shell 别名冲突。
 SHORTCUT_CMD="${INSTALL_DIR}/1socks"
-SCRIPT_VERSION="1.1.0"
+SCRIPT_VERSION="1.1.1"
 GOST_VERSION="3.0.0-rc10"
 GOST_REPO="https://github.com/go-gost/gost/releases/download/v${GOST_VERSION}"
 
 # ============ 工具函数 ============
-msg()   { echo -e "${GREEN}[✓]${NC} $*"; }
-warn()  { echo -e "${YELLOW}[!]${NC} $*"; }
-err()   { echo -e "${RED}[✗]${NC} $*"; exit 1; }
-info()  { echo -e "${CYAN}[i]${NC} $*"; }
+msg()   { printf "${GREEN}[✓]${NC} %s\n" "$*"; }
+warn()  { printf "${YELLOW}[!]${NC} %s\n" "$*"; }
+err()   { printf "${RED}[✗]${NC} %s\n" "$*"; exit 1; }
+info()  { printf "${CYAN}[i]${NC} %s\n" "$*"; }
 
 check_root() {
     [[ $EUID -eq 0 ]] || err "请使用 root 权限运行此脚本 (sudo bash ...)"
@@ -153,6 +153,29 @@ sanitize_note() {
     printf '%s' "$note"
 }
 
+# YAML 单引号字符串: 内部单引号双写即可, 双引号/反斜杠等强密码字符
+# 不再破坏 gost 配置 (旧版用双引号包裹, 密码含 " 或 \ 时配置无效、服务起不来)。
+yaml_quote() {
+    local v="$1"
+    v="${v//\'/\'\'}"
+    printf "'%s'" "$v"
+}
+
+# 连接链接里的用户名/密码做百分号编码, 密码含 @ : / # ? 等字符时链接仍可用;
+# 终端上单独显示的密码仍是原文, 不受影响。
+url_encode() {
+    local LC_ALL=C
+    local v="$1" out="" c i
+    for ((i = 0; i < ${#v}; i++)); do
+        c="${v:i:1}"
+        case "$c" in
+            [A-Za-z0-9._~-]) out+="$c" ;;
+            *) printf -v c '%%%02X' "'$c"; out+="$c" ;;
+        esac
+    done
+    printf '%s' "$out"
+}
+
 # ============ 防火墙 ============
 configure_firewall() {
     local port="$1"
@@ -216,8 +239,8 @@ services:
     auths:
 $(while IFS=: read -r user pass || [[ -n "${user:-}" ]]; do
     [[ -z "$user" ]] && continue
-    echo "    - username: \"${user}\""
-    echo "      password: \"${pass}\""
+    echo "    - username: $(yaml_quote "$user")"
+    echo "      password: $(yaml_quote "$pass")"
 done < "$USERS_FILE")
   listener:
     type: tcp
@@ -266,13 +289,13 @@ SERVICE_NAME="socks5-proxy"
 GOST_BIN="/usr/local/bin/gost"
 SOCKS5_CMD="/usr/local/bin/socks5"
 SHORTCUT_CMD="/usr/local/bin/1socks"
-VERSION="1.1.0"
+VERSION="1.1.1"
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[0;33m'; CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
-msg()  { echo -e "${GREEN}[✓]${NC} $*"; }
-warn() { echo -e "${YELLOW}[!]${NC} $*"; }
-err()  { echo -e "${RED}[✗]${NC} $*"; exit 1; }
-info() { echo -e "${CYAN}[i]${NC} $*"; }
+msg()  { printf "${GREEN}[✓]${NC} %s\n" "$*"; }
+warn() { printf "${YELLOW}[!]${NC} %s\n" "$*"; }
+err()  { printf "${RED}[✗]${NC} %s\n" "$*"; exit 1; }
+info() { printf "${CYAN}[i]${NC} %s\n" "$*"; }
 
 [[ $EUID -eq 0 ]] || err "请使用 root 权限运行"
 
@@ -304,6 +327,29 @@ sanitize_note() {
     note="${note#"${note%%[![:space:]]*}"}"
     note="${note%"${note##*[![:space:]]}"}"
     printf '%s' "$note"
+}
+
+# YAML 单引号字符串: 内部单引号双写即可, 双引号/反斜杠等强密码字符
+# 不再破坏 gost 配置 (旧版用双引号包裹, 密码含 " 或 \ 时配置无效、服务起不来)。
+yaml_quote() {
+    local v="$1"
+    v="${v//\'/\'\'}"
+    printf "'%s'" "$v"
+}
+
+# 连接链接里的用户名/密码做百分号编码, 密码含 @ : / # ? 等字符时链接仍可用;
+# 终端上单独显示的密码仍是原文, 不受影响。
+url_encode() {
+    local LC_ALL=C
+    local v="$1" out="" c i
+    for ((i = 0; i < ${#v}; i++)); do
+        c="${v:i:1}"
+        case "$c" in
+            [A-Za-z0-9._~-]) out+="$c" ;;
+            *) printf -v c '%%%02X' "'$c"; out+="$c" ;;
+        esac
+    done
+    printf '%s' "$out"
 }
 
 ensure_notes_file() {
@@ -369,7 +415,7 @@ print_node_list() {
         user="${NODE_USERS[$i]}"
         note="$(get_note "$user")"
         if [[ -n "$note" ]]; then
-            echo -e "  $((i + 1))) ${CYAN}${user}${NC}  [备注: ${note}]"
+            printf "  %s) ${CYAN}%s${NC}  [备注: %s]\n" "$((i + 1))" "$user" "$note"
         else
             echo -e "  $((i + 1))) ${CYAN}${user}${NC}  [无备注]"
         fi
@@ -406,8 +452,8 @@ services:
     auths:
 $(while IFS=: read -r user pass || [[ -n "${user:-}" ]]; do
     [[ -z "$user" ]] && continue
-    echo "    - username: \"${user}\""
-    echo "      password: \"${pass}\""
+    echo "    - username: $(yaml_quote "$user")"
+    echo "      password: $(yaml_quote "$pass")"
 done < "$USERS_FILE")
   listener:
     type: tcp
@@ -432,11 +478,11 @@ show_info() {
         [[ -z "$user" ]] && continue
         note="$(get_note "$user")"
         if [[ -n "$note" ]]; then
-            echo -e "  ${BOLD}[${note}]${NC}"
+            printf "  ${BOLD}[%s]${NC}\n" "$note"
         else
             echo -e "  ${BOLD}[无备注]${NC}"
         fi
-        echo -e "  ${GREEN}socks5://${user}:${pass}@${ip}:${port}${NC}"
+        printf "  ${GREEN}socks5://%s:%s@%s:%s${NC}\n" "$(url_encode "$user")" "$(url_encode "$pass")" "$ip" "$port"
     done < "$USERS_FILE"
     echo -e "${BOLD}═══════════════════════════════════════${NC}"
     echo ""
@@ -452,9 +498,9 @@ do_list() {
         [[ -z "$user" ]] && continue
         note="$(get_note "$user")"
         if [[ -n "$note" ]]; then
-            echo -e "  ${CYAN}${user}${NC} [备注: ${note}] -> socks5://${user}:${pass}@${ip}:${port}"
+            printf "  ${CYAN}%s${NC} [备注: %s] -> socks5://%s:%s@%s:%s\n" "$user" "$note" "$(url_encode "$user")" "$(url_encode "$pass")" "$ip" "$port"
         else
-            echo -e "  ${CYAN}${user}${NC} [无备注] -> socks5://${user}:${pass}@${ip}:${port}"
+            printf "  ${CYAN}%s${NC} [无备注] -> socks5://%s:%s@%s:%s\n" "$user" "$(url_encode "$user")" "$(url_encode "$pass")" "$ip" "$port"
         fi
     done < "$USERS_FILE"
     echo ""
@@ -489,8 +535,8 @@ do_add() {
     ip="$(get_public_ip)"
     port="$(get_port)"
     msg "节点已添加"
-    [[ -n "$new_note" ]] && echo -e "  备注: ${BOLD}${new_note}${NC}"
-    echo -e "  ${GREEN}socks5://${new_user}:${new_pass}@${ip}:${port}${NC}"
+    [[ -n "$new_note" ]] && printf "  备注: ${BOLD}%s${NC}\n" "$new_note"
+    printf "  ${GREEN}socks5://%s:%s@%s:%s${NC}\n" "$(url_encode "$new_user")" "$(url_encode "$new_pass")" "$ip" "$port"
 }
 
 do_del() {
@@ -869,14 +915,14 @@ do_install() {
     echo ""
     echo -e "  服务器:  ${CYAN}${PUBLIC_IP}${NC}"
     echo -e "  端口:    ${CYAN}${S5_PORT}${NC}"
-    echo -e "  用户名:  ${CYAN}${S5_USER}${NC}"
-    echo -e "  密码:    ${CYAN}${S5_PASS}${NC}"
+    printf "  用户名:  ${CYAN}%s${NC}\n" "$S5_USER"
+    printf "  密码:    ${CYAN}%s${NC}\n" "$S5_PASS"
     if [[ -n "$S5_NOTE" ]]; then
-        echo -e "  备注:    ${CYAN}${S5_NOTE}${NC}"
+        printf "  备注:    ${CYAN}%s${NC}\n" "$S5_NOTE"
     fi
     echo ""
     echo -e "  ${BOLD}连接链接:${NC}"
-    echo -e "  ${GREEN}${BOLD}socks5://${S5_USER}:${S5_PASS}@${PUBLIC_IP}:${S5_PORT}${NC}"
+    printf "  ${GREEN}${BOLD}socks5://%s:%s@%s:%s${NC}\n" "$(url_encode "$S5_USER")" "$(url_encode "$S5_PASS")" "$PUBLIC_IP" "$S5_PORT"
     echo ""
     echo -e "${BOLD}═══════════════════════════════════════════${NC}"
     echo -e "  快捷唤起管理菜单: ${CYAN}1socks${NC}"
